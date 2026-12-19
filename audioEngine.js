@@ -28,47 +28,71 @@ export class AudioEngine {
     this.timers = [];
   }
 
+  _notifyError(prefix, err) {
+    if (typeof window.__showPortalError === 'function') {
+      window.__showPortalError(`${prefix}: ${err?.message || err}`);
+    }
+  }
+
+  resume() {
+    try {
+      if (this.ctx && this.ctx.state === 'suspended') {
+        const res = this.ctx.resume();
+        if (res && typeof res.catch === 'function') {
+          res.catch(() => {});
+        }
+      }
+    } catch (err) {
+      this._notifyError('Ошибка возобновления звука', err);
+    }
+  }
+
   init() {
     if (this.isInitialized) {
-      if (this.ctx && this.ctx.state === 'suspended') {
-        this.ctx.resume();
-      }
+      this.resume();
       return;
     }
 
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    this.ctx = new AudioCtx();
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
 
-    this.compressor = this.ctx.createDynamicsCompressor();
-    this.compressor.threshold.value = -16;
-    this.compressor.knee.value = 18;
-    this.compressor.ratio.value = 4;
-    this.compressor.attack.value = 0.01;
-    this.compressor.release.value = 0.25;
+      this.ctx = new AudioCtx();
+      this.resume();
 
-    this.masterGain = this.ctx.createGain();
-    this.masterGain.gain.value = 0.85;
+      this.compressor = this.ctx.createDynamicsCompressor();
+      this.compressor.threshold.value = -16;
+      this.compressor.knee.value = 18;
+      this.compressor.ratio.value = 4;
+      this.compressor.attack.value = 0.01;
+      this.compressor.release.value = 0.25;
 
-    this.analyser = this.ctx.createAnalyser();
-    this.analyser.fftSize = 128;
-    this.analyser.smoothingTimeConstant = 0.82;
-    this.freqData = new Uint8Array(this.analyser.frequencyBinCount);
+      this.masterGain = this.ctx.createGain();
+      this.masterGain.gain.value = this.isMuted ? 0 : 0.85;
 
-    this.compressor.connect(this.masterGain);
-    this.masterGain.connect(this.analyser);
-    this.analyser.connect(this.ctx.destination);
+      this.analyser = this.ctx.createAnalyser();
+      this.analyser.fftSize = 128;
+      this.analyser.smoothingTimeConstant = 0.82;
+      this.freqData = new Uint8Array(this.analyser.frequencyBinCount);
 
-    const pinkBuffer = this._createPinkNoiseBuffer(6);
-    const whiteBuffer = this._createWhiteNoiseBuffer(4);
+      this.compressor.connect(this.masterGain);
+      this.masterGain.connect(this.analyser);
+      this.analyser.connect(this.ctx.destination);
 
-    this._buildOceanLayer(pinkBuffer);
-    this._buildWindLayer(pinkBuffer);
-    this._buildRainLayer(pinkBuffer, whiteBuffer);
-    this._buildFireLayer(pinkBuffer);
-    this._buildBirdsLayer();
+      const pinkBuffer = this._createPinkNoiseBuffer(6);
+      const whiteBuffer = this._createWhiteNoiseBuffer(4);
 
-    this.isInitialized = true;
-    this.applyPreset(this.currentBiome);
+      this._buildOceanLayer(pinkBuffer);
+      this._buildWindLayer(pinkBuffer);
+      this._buildRainLayer(pinkBuffer, whiteBuffer);
+      this._buildFireLayer(pinkBuffer);
+      this._buildBirdsLayer();
+
+      this.isInitialized = true;
+      this.applyPreset(this.currentBiome);
+    } catch (err) {
+      this._notifyError('Web Audio недоступен', err);
+    }
   }
 
   _createPinkNoiseBuffer(seconds) {
@@ -228,7 +252,7 @@ export class AudioEngine {
     this.layers.rain.gain = layerGain;
 
     const scheduleDroplet = () => {
-      if (this.ctx && this.layers.rain.volume > 0.08 && !this.isMuted) {
+      if (this.ctx && this.ctx.state === 'running' && this.layers.rain.volume > 0.08 && !this.isMuted) {
         this._triggerRaindrop();
       }
       const delay = 70 + Math.random() * 260;
@@ -239,23 +263,25 @@ export class AudioEngine {
   }
 
   _triggerRaindrop() {
-    const now = this.ctx.currentTime;
-    const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
+    try {
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
 
-    const baseFreq = 900 + Math.random() * 1900;
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(baseFreq, now);
-    osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.45, now + 0.035);
+      const baseFreq = 900 + Math.random() * 1900;
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(baseFreq, now);
+      osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.45, now + 0.035);
 
-    gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(0.025 + Math.random() * 0.03, now + 0.004);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.055);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(0.025 + Math.random() * 0.03, now + 0.004);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.055);
 
-    osc.connect(gain);
-    gain.connect(this.layers.rain.gain);
-    osc.start(now);
-    osc.stop(now + 0.06);
+      osc.connect(gain);
+      gain.connect(this.layers.rain.gain);
+      osc.start(now);
+      osc.stop(now + 0.06);
+    } catch (_) {}
   }
 
   _buildFireLayer(pinkBuffer) {
@@ -278,7 +304,7 @@ export class AudioEngine {
     this.layers.fire.gain = layerGain;
 
     const scheduleCrackle = () => {
-      if (this.ctx && this.layers.fire.volume > 0.05 && !this.isMuted) {
+      if (this.ctx && this.ctx.state === 'running' && this.layers.fire.volume > 0.05 && !this.isMuted) {
         this._triggerFireCrackle();
       }
       const delay = 60 + Math.random() * 340;
@@ -289,29 +315,31 @@ export class AudioEngine {
   }
 
   _triggerFireCrackle() {
-    const now = this.ctx.currentTime;
-    const dur = 0.012 + Math.random() * 0.025;
-    const buf = this.ctx.createBuffer(1, Math.floor(this.ctx.sampleRate * dur), this.ctx.sampleRate);
-    const ch = buf.getChannelData(0);
-    for (let i = 0; i < ch.length; i++) {
-      ch[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ch.length * 0.25));
-    }
+    try {
+      const now = this.ctx.currentTime;
+      const dur = 0.012 + Math.random() * 0.025;
+      const buf = this.ctx.createBuffer(1, Math.floor(this.ctx.sampleRate * dur), this.ctx.sampleRate);
+      const ch = buf.getChannelData(0);
+      for (let i = 0; i < ch.length; i++) {
+        ch[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ch.length * 0.25));
+      }
 
-    const src = this.ctx.createBufferSource();
-    src.buffer = buf;
+      const src = this.ctx.createBufferSource();
+      src.buffer = buf;
 
-    const bp = this.ctx.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.frequency.value = 1800 + Math.random() * 3400;
-    bp.Q.value = 2.5;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = 1800 + Math.random() * 3400;
+      bp.Q.value = 2.5;
 
-    const gain = this.ctx.createGain();
-    gain.gain.value = 0.22 + Math.random() * 0.35;
+      const gain = this.ctx.createGain();
+      gain.gain.value = 0.22 + Math.random() * 0.35;
 
-    src.connect(bp);
-    bp.connect(gain);
-    gain.connect(this.layers.fire.gain);
-    src.start(now);
+      src.connect(bp);
+      bp.connect(gain);
+      gain.connect(this.layers.fire.gain);
+      src.start(now);
+    } catch (_) {}
   }
 
   _buildBirdsLayer() {
@@ -321,7 +349,7 @@ export class AudioEngine {
     this.layers.birds.gain = layerGain;
 
     const scheduleBirdSong = () => {
-      if (this.ctx && this.layers.birds.volume > 0.04 && !this.isMuted) {
+      if (this.ctx && this.ctx.state === 'running' && this.layers.birds.volume > 0.04 && !this.isMuted) {
         if (this.currentBiome === 'ocean') {
           this.playBirdCall('seagull', 0.45);
         } else if (this.currentBiome === 'starry') {
@@ -341,37 +369,42 @@ export class AudioEngine {
 
   _playFMNote({ startTime, duration, fStart, fEnd, modFreq, modDepth, gainPeak, type = 'sine', pan = 0 }) {
     if (!this.ctx || !this.layers.birds.gain) return;
+    try {
+      const carrier = this.ctx.createOscillator();
+      const modulator = this.ctx.createOscillator();
+      const modGain = this.ctx.createGain();
+      const env = this.ctx.createGain();
 
-    const carrier = this.ctx.createOscillator();
-    const modulator = this.ctx.createOscillator();
-    const modGain = this.ctx.createGain();
-    const env = this.ctx.createGain();
-    const panner = this.ctx.createStereoPanner();
+      carrier.type = type;
+      carrier.frequency.setValueAtTime(fStart, startTime);
+      carrier.frequency.exponentialRampToValueAtTime(Math.max(40, fEnd), startTime + duration);
 
-    carrier.type = type;
-    carrier.frequency.setValueAtTime(fStart, startTime);
-    carrier.frequency.exponentialRampToValueAtTime(Math.max(40, fEnd), startTime + duration);
+      modulator.type = 'sine';
+      modulator.frequency.setValueAtTime(modFreq, startTime);
+      modGain.gain.setValueAtTime(modDepth, startTime);
 
-    modulator.type = 'sine';
-    modulator.frequency.setValueAtTime(modFreq, startTime);
-    modGain.gain.setValueAtTime(modDepth, startTime);
+      env.gain.setValueAtTime(0.0001, startTime);
+      env.gain.linearRampToValueAtTime(gainPeak, startTime + duration * 0.16);
+      env.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
 
-    env.gain.setValueAtTime(0.0001, startTime);
-    env.gain.linearRampToValueAtTime(gainPeak, startTime + duration * 0.16);
-    env.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
+      modulator.connect(modGain);
+      modGain.connect(carrier.frequency);
+      carrier.connect(env);
 
-    panner.pan.setValueAtTime(pan, startTime);
+      if (typeof this.ctx.createStereoPanner === 'function') {
+        const panner = this.ctx.createStereoPanner();
+        panner.pan.setValueAtTime(pan, startTime);
+        env.connect(panner);
+        panner.connect(this.layers.birds.gain);
+      } else {
+        env.connect(this.layers.birds.gain);
+      }
 
-    modulator.connect(modGain);
-    modGain.connect(carrier.frequency);
-    carrier.connect(env);
-    env.connect(panner);
-    panner.connect(this.layers.birds.gain);
-
-    carrier.start(startTime);
-    modulator.start(startTime);
-    carrier.stop(startTime + duration + 0.02);
-    modulator.stop(startTime + duration + 0.02);
+      carrier.start(startTime);
+      modulator.start(startTime);
+      carrier.stop(startTime + duration + 0.02);
+      modulator.stop(startTime + duration + 0.02);
+    } catch (_) {}
   }
 
   _playForestSong() {
@@ -416,93 +449,98 @@ export class AudioEngine {
   }
 
   playBirdCall(speciesId, strength = 0.8) {
-    if (!this.isInitialized) this.init();
-    if (this.ctx.state === 'suspended') this.ctx.resume();
+    try {
+      if (!this.isInitialized) this.init();
+      if (!this.ctx) return;
+      this.resume();
 
-    const now = this.ctx.currentTime;
-    const pan = (Math.random() * 2 - 1) * 0.35;
+      const now = this.ctx.currentTime;
+      const pan = (Math.random() * 2 - 1) * 0.35;
 
-    if (speciesId === 'falcon') {
-      for (let i = 0; i < 3; i++) {
+      if (speciesId === 'falcon') {
+        for (let i = 0; i < 3; i++) {
+          this._playFMNote({
+            startTime: now + i * 0.24,
+            duration: 0.19,
+            fStart: 3200 - i * 140,
+            fEnd: 2150,
+            modFreq: 52,
+            modDepth: 360,
+            gainPeak: 0.24 * strength,
+            type: 'triangle',
+            pan,
+          });
+        }
+      } else if (speciesId === 'hummingbird') {
+        for (let i = 0; i < 5; i++) {
+          this._playFMNote({
+            startTime: now + i * 0.075,
+            duration: 0.06,
+            fStart: 5400 + Math.random() * 900,
+            fEnd: 6200,
+            modFreq: 95,
+            modDepth: 420,
+            gainPeak: 0.16 * strength,
+            pan,
+          });
+        }
+      } else if (speciesId === 'seagull') {
         this._playFMNote({
-          startTime: now + i * 0.24,
-          duration: 0.19,
-          fStart: 3200 - i * 140,
-          fEnd: 2150,
-          modFreq: 52,
-          modDepth: 360,
-          gainPeak: 0.24 * strength,
+          startTime: now,
+          duration: 0.42,
+          fStart: 1350,
+          fEnd: 2250,
+          modFreq: 22,
+          modDepth: 110,
+          gainPeak: 0.2 * strength,
           type: 'triangle',
           pan,
         });
-      }
-    } else if (speciesId === 'hummingbird') {
-      for (let i = 0; i < 5; i++) {
         this._playFMNote({
-          startTime: now + i * 0.075,
-          duration: 0.06,
-          fStart: 5400 + Math.random() * 900,
-          fEnd: 6200,
-          modFreq: 95,
-          modDepth: 420,
-          gainPeak: 0.16 * strength,
+          startTime: now + 0.44,
+          duration: 0.38,
+          fStart: 2100,
+          fEnd: 1150,
+          modFreq: 18,
+          modDepth: 95,
+          gainPeak: 0.17 * strength,
+          type: 'triangle',
+          pan,
+        });
+      } else if (speciesId === 'owl') {
+        this._playFMNote({
+          startTime: now,
+          duration: 0.55,
+          fStart: 390,
+          fEnd: 350,
+          modFreq: 5.5,
+          modDepth: 14,
+          gainPeak: 0.28 * strength,
+          pan,
+        });
+        this._playFMNote({
+          startTime: now + 0.78,
+          duration: 0.28,
+          fStart: 410,
+          fEnd: 375,
+          modFreq: 6,
+          modDepth: 12,
+          gainPeak: 0.24 * strength,
+          pan,
+        });
+        this._playFMNote({
+          startTime: now + 1.12,
+          duration: 0.48,
+          fStart: 380,
+          fEnd: 325,
+          modFreq: 5,
+          modDepth: 16,
+          gainPeak: 0.26 * strength,
           pan,
         });
       }
-    } else if (speciesId === 'seagull') {
-      this._playFMNote({
-        startTime: now,
-        duration: 0.42,
-        fStart: 1350,
-        fEnd: 2250,
-        modFreq: 22,
-        modDepth: 110,
-        gainPeak: 0.2 * strength,
-        type: 'triangle',
-        pan,
-      });
-      this._playFMNote({
-        startTime: now + 0.44,
-        duration: 0.38,
-        fStart: 2100,
-        fEnd: 1150,
-        modFreq: 18,
-        modDepth: 95,
-        gainPeak: 0.17 * strength,
-        type: 'triangle',
-        pan,
-      });
-    } else if (speciesId === 'owl') {
-      this._playFMNote({
-        startTime: now,
-        duration: 0.55,
-        fStart: 390,
-        fEnd: 350,
-        modFreq: 5.5,
-        modDepth: 14,
-        gainPeak: 0.28 * strength,
-        pan,
-      });
-      this._playFMNote({
-        startTime: now + 0.78,
-        duration: 0.28,
-        fStart: 410,
-        fEnd: 375,
-        modFreq: 6,
-        modDepth: 12,
-        gainPeak: 0.24 * strength,
-        pan,
-      });
-      this._playFMNote({
-        startTime: now + 1.12,
-        duration: 0.48,
-        fStart: 380,
-        fEnd: 325,
-        modFreq: 5,
-        modDepth: 16,
-        gainPeak: 0.26 * strength,
-        pan,
-      });
+    } catch (err) {
+      this._notifyError('Ошибка воспроизведения голоса', err);
     }
   }
 
@@ -511,11 +549,13 @@ export class AudioEngine {
     if (!this.layers[layerName]) return;
     this.layers[layerName].volume = clamped;
 
-    if (this.isInitialized && this.layers[layerName].gain) {
-      const now = this.ctx.currentTime;
-      this.layers[layerName].gain.gain.cancelScheduledValues(now);
-      this.layers[layerName].gain.gain.setTargetAtTime(clamped, now, 0.08);
-    }
+    try {
+      if (this.isInitialized && this.ctx && this.layers[layerName].gain) {
+        const now = this.ctx.currentTime;
+        this.layers[layerName].gain.gain.cancelScheduledValues(now);
+        this.layers[layerName].gain.gain.setTargetAtTime(clamped, now, 0.08);
+      }
+    } catch (_) {}
   }
 
   applyPreset(biomeId) {
@@ -531,17 +571,23 @@ export class AudioEngine {
 
   toggleMute() {
     this.isMuted = !this.isMuted;
-    if (this.isInitialized && this.masterGain) {
-      const now = this.ctx.currentTime;
-      this.masterGain.gain.cancelScheduledValues(now);
-      this.masterGain.gain.setTargetAtTime(this.isMuted ? 0 : 0.85, now, 0.06);
-    }
+    try {
+      if (this.isInitialized && this.ctx && this.masterGain) {
+        const now = this.ctx.currentTime;
+        this.masterGain.gain.cancelScheduledValues(now);
+        this.masterGain.gain.setTargetAtTime(this.isMuted ? 0 : 0.85, now, 0.06);
+      }
+    } catch (_) {}
     return this.isMuted;
   }
 
   getFrequencyData() {
-    if (!this.isInitialized || !this.analyser) return null;
-    this.analyser.getByteFrequencyData(this.freqData);
-    return this.freqData;
+    try {
+      if (!this.isInitialized || !this.analyser || !this.freqData) return null;
+      this.analyser.getByteFrequencyData(this.freqData);
+      return this.freqData;
+    } catch (_) {
+      return null;
+    }
   }
 }
