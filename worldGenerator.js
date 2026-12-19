@@ -1,6 +1,3 @@
-**5 / 6 — `worldGenerator.js`**
-
-```javascript
 import * as THREE from 'three';
 
 function hash2D(x, z) {
@@ -991,6 +988,3 @@ export class WorldGenerator {
     if (fn) fn(elapsed, sunHeight);
   }
 }
-```
-
-Напиши «6» или «дальше», чтобы получить финальный файл `main.js`.
