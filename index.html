@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>AETHERIA: Живой мир — Интерактивный 3D-портал природы</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet" />
+
+  <link rel="stylesheet" href="style.css" />
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.174.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.174.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="canvas-container" aria-label="Интерактивная 3D-сцена живой природы"></div>
+
+  <div id="splash-overlay" class="splash-overlay">
+    <div class="splash-card glass-panel">
+      <div class="splash-badge">PROCEDURAL 3D BIOSPHERE</div>
+      <h1 class="splash-title">AETHERIA</h1>
+      <p class="splash-subtitle">Живой мир в реальном времени</p>
+      <p class="splash-desc">
+        Четыре живых биома, процедурная акустика природы на базе Web Audio API
+        и орнитологическая коллекция с полной 3D-инспекцией.
+      </p>
+      <button id="enter-world-btn" class="primary-glow-btn" type="button">
+        <span>Войти в мир</span>
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M5 12h14M13 5l7 7-7 7" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+      </button>
+      <div class="splash-hint">Включите звук для полного погружения</div>
+    </div>
+  </div>
+
+  <div id="ui-layer" class="ui-layer">
+    <header class="top-bar">
+      <div class="brand-pill glass-panel">
+        <div class="brand-dot"></div>
+        <div>
+          <span class="brand-name">AETHERIA</span>
+          <span class="brand-sep">·</span>
+          <span id="active-biome-label" class="brand-biome">Хвойный рассвет</span>
+        </div>
+        <span id="fps-counter" class="fps-badge" title="Частота кадров">60 FPS</span>
+      </div>
+
+      <div class="top-actions">
+        <button id="btn-audio-toggle" class="icon-pill glass-panel" type="button" title="Звуковой микшер">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8">
+            <path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6" stroke-linecap="round" />
+          </svg>
+          <span class="btn-label">Микшер</span>
+        </button>
+
+        <button id="btn-mute" class="icon-pill glass-panel" type="button" title="Включить / выключить звук">
+          <svg id="icon-sound-on" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8">
+            <path d="M11 5L6 9H2v6h4l5 4V5z" stroke-linejoin="round" />
+            <path d="M15.54 8.46a5 5 0 0 1 0 7.07M19.07 4.93a10 10 0 0 1 0 14.14" stroke-linecap="round" />
+          </svg>
+          <svg id="icon-sound-off" class="hidden" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8">
+            <path d="M11 5L6 9H2v6h4l5 4V5z" stroke-linejoin="round" />
+            <path d="M23 9l-6 6M17 9l6 6" stroke-linecap="round" />
+          </svg>
+        </button>
+
+        <button id="btn-zen-mode" class="icon-pill glass-panel" type="button" title="Кинематографичный режим (Zen)">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8">
+            <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+          <span class="btn-label">Zen</span>
+        </button>
+      </div>
+    </header>
+
+    <aside class="bird-dock glass-panel" aria-label="Орнитология">
+      <div class="dock-header">
+        <span class="dock-title">Орнитология</span>
+        <span class="dock-sub">3D-инспекция</span>
+      </div>
+      <div class="bird-list">
+        <button class="bird-btn" data-bird="falcon" type="button">
+          <span class="bird-emoji">🦅</span>
+          <span class="bird-name">Сокол</span>
+        </button>
+        <button class="bird-btn" data-bird="hummingbird" type="button">
+          <span class="bird-emoji">🐦</span>
+          <span class="bird-name">Колибри</span>
+        </button>
+        <button class="bird-btn" data-bird="seagull" type="button">
+          <span class="bird-emoji">🕊️</span>
+          <span class="bird-name">Чайка</span>
+        </button>
+        <button class="bird-btn" data-bird="owl" type="button">
+          <span class="bird-emoji">🦉</span>
+          <span class="bird-name">Сова</span>
+        </button>
+      </div>
+    </aside>
+
+    <section id="bird-card" class="bird-card glass-panel hidden" aria-live="polite">
+      <div class="bird-card-top">
+        <div>
+          <div id="bird-card-latin" class="bird-latin">Falco peregrinus</div>
+          <h2 id="bird-card-name" class="bird-card-title">Сокол-сапсан</h2>
+        </div>
+        <button id="btn-exit-bird" class="close-btn" type="button" title="Вернуться к миру">✕</button>
+      </div>
+
+      <p id="bird-card-desc" class="bird-card-desc"></p>
+
+      <div class="bird-stats">
+        <div class="stat-item">
+          <span class="stat-label">Размах крыльев</span>
+          <span id="bird-stat-wingspan" class="stat-val">—</span>
+        </div>
+        <div class="stat-item">
+          <span class="stat-label">Скорость полёта</span>
+          <span id="bird-stat-speed" class="stat-val">—</span>
+        </div>
+        <div class="stat-item full-width">
+          <span class="stat-label">Ареал обитания</span>
+          <span id="bird-stat-habitat" class="stat-val">—</span>
+        </div>
+      </div>
+
+      <div class="bird-controls">
+        <div class="slider-row">
+          <div class="slider-head">
+            <label for="wing-speed-slider">Частота взмахов</label>
+            <span id="wing-speed-val">1.0x</span>
+          </div>
+          <input id="wing-speed-slider" class="glass-slider" type="range" min="0.2" max="2.5" step="0.05" value="1.0" />
+        </div>
+
+        <div class="bird-card-actions">
+          <button id="btn-bird-call" class="secondary-btn" type="button">
+            <span>🔊 Голос вида</span>
+          </button>
+          <button id="btn-back-world" class="primary-small-btn" type="button">
+            <span>Вернуться к миру</span>
+          </button>
+        </div>
+      </div>
+      <div class="orbit-hint">Вращайте мышью или пальцем на 360° · Колёсико / щипок для зума</div>
+    </section>
+
+    <aside id="audio-drawer" class="audio-drawer glass-panel closed" aria-label="Звуковой микшер">
+      <div class="drawer-header">
+        <div>
+          <h3>Акустический микшер</h3>
+          <span class="drawer-sub">Процедурный синтез Web Audio</span>
+        </div>
+        <button id="btn-close-mixer" class="close-btn" type="button" title="Закрыть">✕</button>
+      </div>
+
+      <div class="eq-wrapper">
+        <canvas id="eq-canvas" width="280" height="72"></canvas>
+      </div>
+
+      <div class="mixer-sync-row">
+        <label class="toggle-label">
+          <input id="auto-mix-checkbox" type="checkbox" checked />
+          <span class="toggle-track"></span>
+          <span>Авто-баланс биома</span>
+        </label>
+        <button id="btn-reset-mix" class="text-btn" type="button">Сброс</button>
+      </div>
+
+      <div class="mixer-channels">
+        <div class="channel-row">
+          <div class="slider-head">
+            <label for="mix-ocean">🌊 Океан</label>
+            <span id="val-ocean">0%</span>
+          </div>
+          <input id="mix-ocean" class="glass-slider mix-slider" data-layer="ocean" type="range" min="0" max="1" step="0.01" value="0.1" />
+        </div>
+
+        <div class="channel-row">
+          <div class="slider-head">
+            <label for="mix-wind">🍃 Ветер</label>
+            <span id="val-wind">0%</span>
+          </div>
+          <input id="mix-wind" class="glass-slider mix-slider" data-layer="wind" type="range" min="0" max="1" step="0.01" value="0.35" />
+        </div>
+
+        <div class="channel-row">
+          <div class="slider-head">
+            <label for="mix-rain">🌧️ Дождь</label>
+            <span id="val-rain">0%</span>
+          </div>
+          <input id="mix-rain" class="glass-slider mix-slider" data-layer="rain" type="range" min="0" max="1" step="0.01" value="0.0" />
+        </div>
+
+        <div class="channel-row">
+          <div class="slider-head">
+            <label for="mix-birds">🐦 Пение птиц</label>
+            <span id="val-birds">0%</span>
+          </div>
+          <input id="mix-birds" class="glass-slider mix-slider" data-layer="birds" type="range" min="0" max="1" step="0.01" value="0.5" />
+        </div>
+
+        <div class="channel-row">
+          <div class="slider-head">
+            <label for="mix-fire">🔥 Костёр</label>
+            <span id="val-fire">0%</span>
+          </div>
+          <input id="mix-fire" class="glass-slider mix-slider" data-layer="fire" type="range" min="0" max="1" step="0.01" value="0.0" />
+        </div>
+      </div>
+    </aside>
+
+    <footer class="bottom-dock">
+      <div class="time-control glass-panel">
+        <div class="time-info">
+          <span id="time-icon" class="time-icon">🌅</span>
+          <span id="time-display" class="time-value">06:30</span>
+          <span id="time-phase" class="time-phase">Рассвет</span>
+        </div>
+        <input id="time-slider" class="glass-slider time-slider" type="range" min="0" max="24" step="0.05" value="6.5" aria-label="Время суток" />
+      </div>
+
+      <nav class="biome-switcher glass-panel" aria-label="Выбор биома">
+        <button class="biome-btn active" data-biome="conifer" type="button">
+          <span class="biome-tag">01</span>
+          <span class="biome-name">Хвойный рассвет</span>
+        </button>
+        <button class="biome-btn" data-biome="ocean" type="button">
+          <span class="biome-tag">02</span>
+          <span class="biome-name">Океанский бриз</span>
+        </button>
+        <button class="biome-btn" data-biome="jungle" type="button">
+          <span class="biome-tag">03</span>
+          <span class="biome-name">Тропический дождь</span>
+        </button>
+        <button class="biome-btn" data-biome="starry" type="button">
+          <span class="biome-tag">04</span>
+          <span class="biome-name">Звездное плато</span>
+        </button>
+      </nav>
+    </footer>
+  </div>
+
+  <button id="btn-exit-zen" class="zen-exit-pill glass-panel hidden" type="button">
+    <span>Выйти из Zen-режима (Esc)</span>
+  </button>
+
+  <script type="module" src="main.js"></script>
+</body>
+</html>
