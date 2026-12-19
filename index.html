@@ -9,19 +9,26 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet" />
 
-  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="./style.css" />
 
   <script type="importmap">
     {
       "imports": {
-        "three": "https://cdn.jsdelivr.net/npm/three@0.174.0/build/three.module.js",
-        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.174.0/examples/jsm/"
+        "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
       }
     }
   </script>
 </head>
 <body>
   <div id="canvas-container" aria-label="Интерактивная 3D-сцена живой природы"></div>
+
+  <!-- Визуальный отлов ошибок -->
+  <div id="error-toast" class="error-toast glass-panel hidden" role="alert">
+    <span class="error-toast-icon">⚠️</span>
+    <span id="error-toast-msg" class="error-toast-msg"></span>
+    <button id="error-toast-close" class="close-btn" type="button" title="Скрыть">✕</button>
+  </div>
 
   <div id="splash-overlay" class="splash-overlay">
     <div class="splash-card glass-panel">
@@ -254,6 +261,73 @@
     <span>Выйти из Zen-режима (Esc)</span>
   </button>
 
-  <script type="module" src="main.js"></script>
+  <!-- Базовая инициализация отлова ошибок и мгновенного скрытия заставки -->
+  <script>
+    (function () {
+      function showErrorToast(message) {
+        var toast = document.getElementById('error-toast');
+        var text = document.getElementById('error-toast-msg');
+        if (!toast || !text) return;
+        text.textContent = message;
+        toast.classList.remove('hidden');
+      }
+      window.__showPortalError = showErrorToast;
+
+      window.onerror = function (msg, source, line, col, err) {
+        var details = err && err.message ? err.message : String(msg);
+        if (source) {
+          var file = source.split('/').pop();
+          details += ' (' + file + ':' + line + ')';
+        }
+        showErrorToast(details);
+        return false;
+      };
+
+      window.addEventListener('unhandledrejection', function (event) {
+        var reason = event.reason;
+        var msg = reason && reason.message ? reason.message : String(reason || 'Ошибка загрузки модуля');
+        showErrorToast(msg);
+      });
+
+      window.__aetheriaEntered = false;
+      window.hideSplashOverlay = function () {
+        if (window.__aetheriaEntered) return;
+        window.__aetheriaEntered = true;
+        var splash = document.getElementById('splash-overlay');
+        if (!splash) return;
+        splash.classList.add('fade-out');
+        splash.style.pointerEvents = 'none';
+        setTimeout(function () {
+          splash.style.display = 'none';
+        }, 820);
+      };
+
+      function bindImmediateSplash() {
+        var closeErr = document.getElementById('error-toast-close');
+        if (closeErr) {
+          closeErr.addEventListener('click', function () {
+            document.getElementById('error-toast').classList.add('hidden');
+          });
+        }
+        var btn = document.getElementById('enter-world-btn');
+        if (btn) {
+          var onEnter = function () {
+            window.hideSplashOverlay();
+            window.dispatchEvent(new CustomEvent('aetheria:enter'));
+          };
+          btn.addEventListener('click', onEnter);
+          btn.addEventListener('touchstart', onEnter, { passive: true });
+        }
+      }
+
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', bindImmediateSplash);
+      } else {
+        bindImmediateSplash();
+      }
+    })();
+  </script>
+
+  <script type="module" src="./main.js"></script>
 </body>
 </html>
