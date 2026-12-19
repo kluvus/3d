@@ -1,6 +1,3 @@
-**6 / 6 — `main.js`**
-
-```javascript
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { AudioEngine, BIOME_AUDIO_PRESETS } from './audioEngine.js';
@@ -23,73 +20,51 @@ class AetheriaPortal {
     this.desiredCamPos = new THREE.Vector3();
     this.desiredTarget = new THREE.Vector3();
 
-    this.clock = new THREE.Clock();
+    this.startTimeMs = performance.now();
+    this.lastTimeMs = this.startTimeMs;
     this.frameCount = 0;
     this.fpsTimer = 0;
 
-    this._initRenderer();
-    this._initWorld();
-    this._initBirds();
+    // 1. Сначала привязываем UI и кнопку заставки, чтобы интерфейс работал всегда
     this._initUI();
-    this._animate();
+
+    // 2. Затем безопасно поднимаем WebGL-сцену и 3D-объекты
+    try {
+      this._initRenderer();
+      this._initWorld();
+      this._initBirds();
+      this._animate();
+    } catch (err) {
+      if (typeof window.__showPortalError === 'function') {
+        window.__showPortalError(`Ошибка 3D-инициализации: ${err?.message || err}`);
+      }
+    }
   }
 
-  _initRenderer() {
-    this.scene = new THREE.Scene();
-
-    this.camera = new THREE.PerspectiveCamera(
-      52,
-      window.innerWidth / window.innerHeight,
-      0.1,
-      450
-    );
-    this.camera.position.copy(BIOME_CONFIG.conifer.cameraPos);
-
-    this.renderer = new THREE.WebGLRenderer({
-      antialias: true,
-      powerPreference: 'high-performance',
-    });
-    this.renderer.setSize(window.innerWidth, window.innerHeight);
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
-    this.container.appendChild(this.renderer.domElement);
-
-    this.controls = new OrbitControls(this.camera, this.renderer.domElement);
-    this.controls.enableDamping = true;
-    this.controls.dampingFactor = 0.06;
-    this.controls.maxPolarAngle = Math.PI * 0.485;
-    this.controls.minDistance = 1.4;
-    this.controls.maxDistance = 105;
-    this.controls.target.copy(BIOME_CONFIG.conifer.target);
-
-    this.controls.addEventListener('start', () => {
-      this.cameraLerpActive = false;
-    });
-
-    window.addEventListener('resize', () => {
-      this.camera.aspect = window.innerWidth / window.innerHeight;
-      this.camera.updateProjectionMatrix();
-      this.renderer.setSize(window.innerWidth, window.innerHeight);
-    });
+  _dismissSplashFirst() {
+    if (typeof window.hideSplashOverlay === 'function') {
+      window.hideSplashOverlay();
+    } else if (this.splash) {
+      this.splash.classList.add('fade-out');
+      this.splash.style.pointerEvents = 'none';
+      setTimeout(() => {
+        this.splash.style.display = 'none';
+      }, 820);
+    }
   }
 
-  _initWorld() {
-    this.world = new WorldGenerator(this.scene);
-    this.world.setTimeOfDay(6.5);
-  }
-
-  _initBirds() {
-    this.birds = {};
-    this.inspectAnchor = new THREE.Vector3(0, 14, 0);
-
-    Object.keys(BIRD_SPECIES_DATA).forEach((id) => {
-      const bird = createProceduralBird(id);
-      this.birds[id] = bird;
-      this.scene.add(bird.group);
-    });
+  _unlockAudioSafe() {
+    try {
+      if (!this.audio.isInitialized) {
+        this.audio.init();
+      } else {
+        this.audio.resume();
+      }
+    } catch (err) {
+      if (typeof window.__showPortalError === 'function') {
+        window.__showPortalError(`Аудио не запущено: ${err?.message || err}`);
+      }
+    }
   }
 
   _initUI() {
@@ -111,7 +86,7 @@ class AetheriaPortal {
     this.iconSoundOff = document.getElementById('icon-sound-off');
     this.autoMixCheckbox = document.getElementById('auto-mix-checkbox');
     this.eqCanvas = document.getElementById('eq-canvas');
-    this.eqCtx = this.eqCanvas.getContext('2d');
+    this.eqCtx = this.eqCanvas ? this.eqCanvas.getContext('2d') : null;
 
     this.birdCard = document.getElementById('bird-card');
     this.wingSpeedSlider = document.getElementById('wing-speed-slider');
@@ -120,16 +95,29 @@ class AetheriaPortal {
     this.btnExitZen = document.getElementById('btn-exit-zen');
 
     const startPortal = () => {
-      this.audio.init();
-      this.splash.classList.add('fade-out');
+      // Сначала гарантированно убираем заставку
+      this._dismissSplashFirst();
+      // Затем безопасно запускаем AudioContext
+      this._unlockAudioSafe();
     };
-    this.enterBtn.addEventListener('click', startPortal);
 
-    const resumeAudioOnce = () => {
-      if (!this.audio.isInitialized) this.audio.init();
-      window.removeEventListener('pointerdown', resumeAudioOnce);
+    if (this.enterBtn) {
+      this.enterBtn.addEventListener('click', startPortal);
+      this.enterBtn.addEventListener('touchstart', startPortal, { passive: true });
+    }
+    window.addEventListener('aetheria:enter', startPortal);
+
+    // Если пользователь уже нажал на кнопку до окончания загрузки модулей
+    if (window.__aetheriaEntered) {
+      this._dismissSplashFirst();
+    }
+
+    // Мобильное и десктопное пробуждение AudioContext на любой первый клик/касание
+    const resumeOnGesture = () => {
+      this._unlockAudioSafe();
     };
-    window.addEventListener('pointerdown', resumeAudioOnce);
+    window.addEventListener('click', resumeOnGesture, { passive: true });
+    window.addEventListener('touchstart', resumeOnGesture, { passive: true });
 
     document.querySelectorAll('.biome-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -138,54 +126,69 @@ class AetheriaPortal {
       });
     });
 
-    this.timeSlider.addEventListener('input', (e) => {
-      const val = parseFloat(e.target.value);
-      this._updateTimeUI(val);
-      this.world.setTimeOfDay(val);
-    });
-    this._updateTimeUI(parseFloat(this.timeSlider.value));
+    if (this.timeSlider) {
+      this.timeSlider.addEventListener('input', (e) => {
+        const val = parseFloat(e.target.value);
+        this._updateTimeUI(val);
+        if (this.world) this.world.setTimeOfDay(val);
+      });
+      this._updateTimeUI(parseFloat(this.timeSlider.value));
+    }
 
-    this.btnAudioToggle.addEventListener('click', () => {
-      this.audioDrawer.classList.toggle('closed');
-      this.btnAudioToggle.classList.toggle('active', !this.audioDrawer.classList.contains('closed'));
-    });
-    this.btnCloseMixer.addEventListener('click', () => {
-      this.audioDrawer.classList.add('closed');
-      this.btnAudioToggle.classList.remove('active');
-    });
+    if (this.btnAudioToggle) {
+      this.btnAudioToggle.addEventListener('click', () => {
+        this.audioDrawer.classList.toggle('closed');
+        this.btnAudioToggle.classList.toggle('active', !this.audioDrawer.classList.contains('closed'));
+      });
+    }
+    if (this.btnCloseMixer) {
+      this.btnCloseMixer.addEventListener('click', () => {
+        this.audioDrawer.classList.add('closed');
+        this.btnAudioToggle.classList.remove('active');
+      });
+    }
 
-    this.btnMute.addEventListener('click', () => {
-      if (!this.audio.isInitialized) this.audio.init();
-      const muted = this.audio.toggleMute();
-      this.iconSoundOn.classList.toggle('hidden', muted);
-      this.iconSoundOff.classList.toggle('hidden', !muted);
-    });
+    if (this.btnMute) {
+      this.btnMute.addEventListener('click', () => {
+        this._unlockAudioSafe();
+        const muted = this.audio.toggleMute();
+        this.iconSoundOn.classList.toggle('hidden', muted);
+        this.iconSoundOff.classList.toggle('hidden', !muted);
+      });
+    }
 
-    this.autoMixCheckbox.addEventListener('change', (e) => {
-      this.autoMixEnabled = e.target.checked;
-      if (this.autoMixEnabled) {
-        const preset = this.audio.applyPreset(this.world.activeBiome);
+    if (this.autoMixCheckbox) {
+      this.autoMixCheckbox.addEventListener('change', (e) => {
+        this.autoMixEnabled = e.target.checked;
+        if (this.autoMixEnabled && this.world) {
+          const preset = this.audio.applyPreset(this.world.activeBiome);
+          this._syncMixerSliders(preset);
+        }
+      });
+    }
+
+    const btnResetMix = document.getElementById('btn-reset-mix');
+    if (btnResetMix) {
+      btnResetMix.addEventListener('click', () => {
+        this.autoMixEnabled = true;
+        this.autoMixCheckbox.checked = true;
+        const biomeId = this.world ? this.world.activeBiome : 'conifer';
+        const preset = this.audio.applyPreset(biomeId);
         this._syncMixerSliders(preset);
-      }
-    });
-
-    document.getElementById('btn-reset-mix').addEventListener('click', () => {
-      this.autoMixEnabled = true;
-      this.autoMixCheckbox.checked = true;
-      const preset = this.audio.applyPreset(this.world.activeBiome);
-      this._syncMixerSliders(preset);
-    });
+      });
+    }
 
     document.querySelectorAll('.mix-slider').forEach((slider) => {
       slider.addEventListener('input', (e) => {
-        if (!this.audio.isInitialized) this.audio.init();
+        this._unlockAudioSafe();
         const layer = e.target.dataset.layer;
         const val = parseFloat(e.target.value);
         this.audio.setLayerVolume(layer, val);
-        document.getElementById(`val-${layer}`).textContent = `${Math.round(val * 100)}%`;
+        const valEl = document.getElementById(`val-${layer}`);
+        if (valEl) valEl.textContent = `${Math.round(val * 100)}%`;
 
         this.autoMixEnabled = false;
-        this.autoMixCheckbox.checked = false;
+        if (this.autoMixCheckbox) this.autoMixCheckbox.checked = false;
       });
     });
 
@@ -202,28 +205,95 @@ class AetheriaPortal {
       });
     });
 
-    document.getElementById('btn-exit-bird').addEventListener('click', () => this.exitOrnithology());
-    document.getElementById('btn-back-world').addEventListener('click', () => this.exitOrnithology());
+    const btnExitBird = document.getElementById('btn-exit-bird');
+    const btnBackWorld = document.getElementById('btn-back-world');
+    if (btnExitBird) btnExitBird.addEventListener('click', () => this.exitOrnithology());
+    if (btnBackWorld) btnBackWorld.addEventListener('click', () => this.exitOrnithology());
 
-    this.wingSpeedSlider.addEventListener('input', (e) => {
-      this.wingSpeed = parseFloat(e.target.value);
-      this.wingSpeedVal.textContent = `${this.wingSpeed.toFixed(1)}x`;
-    });
+    if (this.wingSpeedSlider) {
+      this.wingSpeedSlider.addEventListener('input', (e) => {
+        this.wingSpeed = parseFloat(e.target.value);
+        this.wingSpeedVal.textContent = `${this.wingSpeed.toFixed(1)}x`;
+      });
+    }
 
-    document.getElementById('btn-bird-call').addEventListener('click', () => {
-      if (this.selectedBirdId) {
-        this.audio.playBirdCall(this.selectedBirdId, 0.95);
-      }
-    });
+    const btnBirdCall = document.getElementById('btn-bird-call');
+    if (btnBirdCall) {
+      btnBirdCall.addEventListener('click', () => {
+        if (this.selectedBirdId) {
+          this._unlockAudioSafe();
+          this.audio.playBirdCall(this.selectedBirdId, 0.95);
+        }
+      });
+    }
 
-    this.btnZenMode.addEventListener('click', () => this.setZenMode(true));
-    this.btnExitZen.addEventListener('click', () => this.setZenMode(false));
+    if (this.btnZenMode) this.btnZenMode.addEventListener('click', () => this.setZenMode(true));
+    if (this.btnExitZen) this.btnExitZen.addEventListener('click', () => this.setZenMode(false));
 
     window.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
         if (this.isZenMode) this.setZenMode(false);
         else if (this.mode === 'ornithology') this.exitOrnithology();
       }
+    });
+  }
+
+  _initRenderer() {
+    this.scene = new THREE.Scene();
+
+    this.camera = new THREE.PerspectiveCamera(
+      52,
+      window.innerWidth / window.innerHeight,
+      0.1,
+      450
+    );
+    this.camera.position.copy(BIOME_CONFIG.conifer.cameraPos);
+
+    this.renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      powerPreference: 'high-performance',
+    });
+    this.renderer.setSize(window.innerWidth, window.innerHeight);
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.08;
+    this.container.appendChild(this.renderer.domElement);
+
+    this.controls = new OrbitControls(this.camera, this.renderer.domElement);
+    this.controls.enableDamping = true;
+    this.controls.dampingFactor = 0.06;
+    this.controls.maxPolarAngle = Math.PI * 0.485;
+    this.controls.minDistance = 1.4;
+    this.controls.maxDistance = 105;
+    this.controls.target.copy(BIOME_CONFIG.conifer.target);
+
+    this.controls.addEventListener('start', () => {
+      this.cameraLerpActive = false;
+    });
+
+    window.addEventListener('resize', () => {
+      if (!this.camera || !this.renderer) return;
+      this.camera.aspect = window.innerWidth / window.innerHeight;
+      this.camera.updateProjectionMatrix();
+      this.renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+  }
+
+  _initWorld() {
+    this.world = new WorldGenerator(this.scene);
+    this.world.setTimeOfDay(6.5);
+  }
+
+  _initBirds() {
+    this.birds = {};
+    this.inspectAnchor = new THREE.Vector3(0, 14, 0);
+
+    Object.keys(BIRD_SPECIES_DATA).forEach((id) => {
+      const bird = createProceduralBird(id);
+      this.birds[id] = bird;
+      this.scene.add(bird.group);
     });
   }
 
@@ -268,12 +338,16 @@ class AetheriaPortal {
     document.querySelectorAll('.biome-btn').forEach((b) => {
       b.classList.toggle('active', b.dataset.biome === biomeId);
     });
-    this.activeBiomeLabel.textContent = cfg.label;
+    if (this.activeBiomeLabel) this.activeBiomeLabel.textContent = cfg.label;
 
-    this.world.setBiome(biomeId);
-    this.timeSlider.value = cfg.defaultTime;
-    this._updateTimeUI(cfg.defaultTime);
-    this.world.setTimeOfDay(cfg.defaultTime);
+    if (this.world) {
+      this.world.setBiome(biomeId);
+      this.world.setTimeOfDay(cfg.defaultTime);
+    }
+    if (this.timeSlider) {
+      this.timeSlider.value = cfg.defaultTime;
+      this._updateTimeUI(cfg.defaultTime);
+    }
 
     if (this.autoMixEnabled) {
       const preset = this.audio.applyPreset(biomeId);
@@ -291,7 +365,7 @@ class AetheriaPortal {
 
   enterOrnithology(birdId) {
     const meta = BIRD_SPECIES_DATA[birdId];
-    if (!meta) return;
+    if (!meta || !this.controls) return;
 
     this.mode = 'ornithology';
     this.selectedBirdId = birdId;
@@ -329,6 +403,7 @@ class AetheriaPortal {
     );
     this.cameraLerpActive = true;
 
+    this._unlockAudioSafe();
     this.audio.playBirdCall(birdId, 0.75);
   }
 
@@ -339,11 +414,14 @@ class AetheriaPortal {
     document.querySelectorAll('.bird-btn').forEach((b) => b.classList.remove('active'));
     this.birdCard.classList.add('hidden');
 
-    this.controls.maxPolarAngle = Math.PI * 0.485;
-    this.controls.minDistance = 4;
-    this.controls.maxDistance = 105;
+    if (this.controls) {
+      this.controls.maxPolarAngle = Math.PI * 0.485;
+      this.controls.minDistance = 4;
+      this.controls.maxDistance = 105;
+    }
 
-    const cfg = BIOME_CONFIG[this.world.activeBiome];
+    const activeBiome = this.world ? this.world.activeBiome : 'conifer';
+    const cfg = BIOME_CONFIG[activeBiome];
     this.desiredCamPos.copy(cfg.cameraPos);
     this.desiredTarget.copy(cfg.target);
     this.cameraLerpActive = true;
@@ -359,6 +437,7 @@ class AetheriaPortal {
   }
 
   _updateBirds(elapsed) {
+    if (!this.birds) return;
     for (const [id, bird] of Object.entries(this.birds)) {
       const meta = BIRD_SPECIES_DATA[id];
       const isInspecting = this.mode === 'ornithology' && this.selectedBirdId === id;
@@ -392,7 +471,7 @@ class AetheriaPortal {
   }
 
   _drawEqualizer() {
-    if (this.audioDrawer.classList.contains('closed')) return;
+    if (!this.eqCtx || !this.audioDrawer || this.audioDrawer.classList.contains('closed')) return;
 
     const ctx = this.eqCtx;
     const w = this.eqCanvas.width;
@@ -415,29 +494,35 @@ class AetheriaPortal {
       const barH = Math.max(4, val * (h - 6));
       const x = i * (barW + gap);
       const y = h - barH;
-      ctx.beginPath();
-      ctx.roundRect(x, y, barW, barH, 3);
-      ctx.fill();
+      if (typeof ctx.roundRect === 'function') {
+        ctx.beginPath();
+        ctx.roundRect(x, y, barW, barH, 3);
+        ctx.fill();
+      } else {
+        ctx.fillRect(x, y, barW, barH);
+      }
     }
   }
 
   _animate() {
     requestAnimationFrame(() => this._animate());
 
-    const delta = Math.min(this.clock.getDelta(), 0.05);
-    const elapsed = this.clock.elapsedTime;
+    const nowMs = performance.now();
+    const delta = Math.min((nowMs - this.lastTimeMs) * 0.001, 0.05);
+    this.lastTimeMs = nowMs;
+    const elapsed = (nowMs - this.startTimeMs) * 0.001;
 
-    this.world.update(elapsed);
+    if (this.world) this.world.update(elapsed);
     this._updateBirds(elapsed);
 
-    if (this.cameraLerpActive) {
+    if (this.cameraLerpActive && this.controls) {
       const lerpAlpha = 1 - Math.exp(-3.6 * delta);
       this.camera.position.lerp(this.desiredCamPos, lerpAlpha);
       this.controls.target.lerp(this.desiredTarget, lerpAlpha);
       if (this.camera.position.distanceTo(this.desiredCamPos) < 0.08) {
         this.cameraLerpActive = false;
       }
-    } else if (this.isZenMode && this.mode === 'world') {
+    } else if (this.isZenMode && this.mode === 'world' && this.world && this.controls) {
       const cfg = BIOME_CONFIG[this.world.activeBiome];
       const radius = cfg.cameraPos.distanceTo(cfg.target);
       const angle = elapsed * 0.085;
@@ -447,13 +532,15 @@ class AetheriaPortal {
       this.controls.target.lerp(cfg.target, 0.05);
     }
 
-    this.controls.update();
-    this.renderer.render(this.scene, this.camera);
+    if (this.controls) this.controls.update();
+    if (this.renderer && this.scene && this.camera) {
+      this.renderer.render(this.scene, this.camera);
+    }
     this._drawEqualizer();
 
     this.frameCount++;
     this.fpsTimer += delta;
-    if (this.fpsTimer >= 0.5) {
+    if (this.fpsTimer >= 0.5 && this.fpsCounter) {
       const fps = Math.round(this.frameCount / this.fpsTimer);
       this.fpsCounter.textContent = `${fps} FPS`;
       this.frameCount = 0;
@@ -463,6 +550,3 @@ class AetheriaPortal {
 }
 
 new AetheriaPortal();
-```
-
-Все 6 файлов готовы. Помести их в одну папку и запусти локальный сервер в ней (`npx serve .` или `python3 -m http.server 8080`), затем открой `http://localhost:8080` в браузере.
